@@ -1,4 +1,66 @@
-﻿addLayer("pl", {
+﻿
+const PLANET_SOFTCAP = new Decimal(5000);
+const PLANET_SACRIFICE_THRESHOLD = PLANET_SOFTCAP.sqr().dividedBy(2);
+
+function getSpaceDustCapacity() {
+    const multipliers = [
+        100,
+        hasUpgrade("ir", 303) ? 100 : 1,
+        buyableEffect("pl", 11)
+    ];
+    return multipliers.reduce(Decimal.multiply, new Decimal(1));
+}
+
+function getSpaceDustPerSecond() {
+    const baseRate = player.pl.planets.mul(0.01).mul(player.pl.planets.pow(0.75).mul(0.1));
+
+    const multipliers = [
+        baseRate, 
+        hasMilestone("spaceZone1", 11) ? 3 : 1,
+        hasUpgrade("ir", 303) ? 100 : 1,
+        levelableEffect("pet", 1209)[2], // John Captain
+    ];
+    return multipliers.reduce(Decimal.multiply, new Decimal(1));
+}
+
+function getPlanetGainOnSacrifice(includeRandomness = false) {
+
+    let starsToSacrifice = player.pl.starInputAmount;
+    // The marginal requirement for 1 new planet is ds/dp = 10p stars. 
+    // Integrating, we get s(p) = 5p^2 stars to get p planets. 
+    // Inverting the function yields p = sqrt(s / 5).
+    // However, we have to account for (add) the number of stars 
+    // we had to have sacrificed in order to get the planets we have already. 
+    let starsPreviouslySacrificed = player.pl.planets.add(1).sqr().times(5);
+    let totalStarsSacrificed = starsToSacrifice.add(starsPreviouslySacrificed);
+    let newPlanets;
+
+    if (totalStarsSacrificed.gte(PLANET_SACRIFICE_THRESHOLD)) {
+        // Change the marginal requirement to ds/dp = p^3,
+        // rescaled to match the pre-softcap continuously, 
+        // so we would divide by 1.25e7 (=5000^2 / 2)
+        // Integrating yields s1(p) = p^4 / 1.25e7
+        // Inverting yields p = (s * 1.25e7) ^ (1/4)
+        starsPreviouslySacrificed = player.pl.planets.add(1).pow(4).dividedBy(PLANET_SACRIFICE_THRESHOLD);
+        totalStarsSacrificed = starsToSacrifice.add(starsPreviouslySacrificed);
+        newPlanets = totalStarsSacrificed.times(PLANET_SACRIFICE_THRESHOLD).pow(1/4);
+    } else {
+        newPlanets = totalStarsSacrificed.dividedBy(5).sqrt();
+    }
+
+    if (includeRandomness) {
+        const marginalGain = newPlanets.minus(newPlanets.floor()).toNumber();
+        newPlanets = (Math.random() < marginalGain) ? newPlanets.ceil() : newPlanets.floor();
+    } else {
+        newPlanets = newPlanets.floor();
+    }
+
+    if (newPlanets.lt(player.pl.planets)) console.error(`Yield of ${newPlanets} is less than ${player.pl.planets}!`);
+    return newPlanets.minus(player.pl.planets).max(0);
+
+}
+
+addLayer("pl", {
     name: "Planets", // This is optional, only used in a few places, If absent it just uses the layer id.
     symbol: "PL", // This appears on the layer's node. Default is the id with the first letter capitalized
     universe: "A2",
@@ -30,32 +92,31 @@
     branches: ["st"],
     color: "#279ccf",
     update(delta) {
-        let onepersec = new Decimal(1)
-
-        player.pl.planetChance = Decimal.div(0.1, player.pl.planets.add(1))
+        // player.pl.planetChance = Decimal.div(0.1, player.pl.planets.add(1))
+        let starsPerPlanet = 
+                player.pl.planets.gte(PLANET_SOFTCAP) 
+                ? player.pl.planets.add(1).cube().times(50).dividedBy(PLANET_SACRIFICE_THRESHOLD)
+                : player.pl.planets.add(1).times(10);
         
-        if (player.pl.starInput.gte(player.au2.stars)) player.pl.starInputAmount = player.au2.stars
-        if (player.pl.starInput.gte(1) && player.pl.starInput.lt(player.au2.stars)) player.pl.starInputAmount = player.pl.starInput.floor()
-        if (player.pl.starInput.lt(1)) player.pl.starInputAmount = new Decimal(1)
+        player.pl.planetChance = starsPerPlanet.recip();
 
-        if (player.pl.planets.lte(0)) { 
-            player.pl.planets = new Decimal(0)
-        }
-        player.pl.planets = player.pl.planets.floor()
-
-        player.pl.spaceDustCapacity = new Decimal(100)
-        player.pl.spaceDustCapacity = player.pl.spaceDustCapacity.mul(buyableEffect("pl", 11))
-        if (hasUpgrade("ir", 303)) player.pl.spaceDustCapacity = player.pl.spaceDustCapacity.mul(100);
-
-        player.pl.spaceDust = player.pl.spaceDust.add(player.pl.spaceDustPerSecond.mul(delta))
-        if (player.pl.spaceDust.gt(player.pl.spaceDustCapacity)) {
-            player.pl.spaceDust = player.pl.spaceDustCapacity
+        if (player.pl.starInput.gt(player.au2.stars)) {
+            player.pl.starInputAmount = player.au2.stars;
+        } else  {
+            player.pl.starInputAmount = player.pl.starInput.max(1).floor();
         }
 
-        player.pl.spaceDustPerSecond = player.pl.planets.mul(0.01).mul(player.pl.planets.pow(0.75).mul(0.1))
-        if (hasMilestone("spaceZone1", 11)) player.pl.spaceDustPerSecond = player.pl.spaceDustPerSecond.mul(3);
-        if (hasUpgrade("ir", 303)) player.pl.spaceDustPerSecond = player.pl.spaceDustPerSecond.mul(100);
-        player.pl.spaceDustPerSecond = player.pl.spaceDustPerSecond.pow(levelableEffect("pet", 1209)[2])
+        player.pl.planets = player.pl.planets.max(0).floor();
+
+        // TODO: inline use of this getter
+        player.pl.spaceDustCapacity = getSpaceDustCapacity();
+
+        player.pl.spaceDustPerSecond = getSpaceDustPerSecond();
+
+        player.pl.spaceDust = player.pl.spaceDust
+                .add(player.pl.spaceDustPerSecond.mul(delta))
+                .min(player.pl.spaceDustCapacity);
+
     },
     bars: {},
     clickables: {
@@ -68,24 +129,10 @@
                 player.au2.stars = player.au2.stars.sub(starsToSacrifice);
 
                 let planets = player.pl.planets;
-                let stars = new Decimal(starsToSacrifice);
 
                 if (starsToSacrifice.gt(100)) {
-                    let preExp = starsToSacrifice.div(5).add(player.pl.planets.add(1).pow(2))
-                    let gain = new Decimal(1)
-                    if (preExp.gt(2e7)) {
-                        gain = starsToSacrifice.mul(1e7).add(player.pl.planets.add(1).pow(4)).pow(0.25).sub(1).sub(player.pl.planets).max(0)
-                    } else {
-                        gain = preExp.pow(0.5).sub(player.pl.planets.add(1)).max(0)
-                    }
-                    let flooredGain = gain.floor();
-                    let remainder = gain.sub(flooredGain).toNumber();
-
-                    if (Math.random() < remainder) {
-                        flooredGain = flooredGain.add(1);
-                    }
-
-                    player.pl.planets = player.pl.planets.add(flooredGain);
+                    
+                    player.pl.planets = player.pl.planets.add(getPlanetGainOnSacrifice(true));
                 } else {
                     // Simulate each star individually (random, slow)
                     let gained = new Decimal(0);
@@ -366,9 +413,10 @@
                     ["blank", "25px"],
                     ["raw-html", () => { return "You will sacrifice <h3>" + formatWhole(player.pl.starInputAmount) + "</h3> stars to find planets." }, {color: "white", fontSize: "24px", fontFamily: "monospace"}],
                     ["row", [
-                        ["raw-html", () => { return "Planet find chance: " + formatWhole(player.pl.planetChance.mul(100)) + "%. (Decreases with planets)" }, {color: "white", fontSize: "24px", fontFamily: "monospace"}],
-                        ["raw-html", () => { return player.pl.planets.gt(4471) ? "<small style='margin-left:10px'>[SOFTCAPPED]</small>" : "" }, {color: "red", fontSize: "24px", fontFamily: "monospace"}],
+                        ["raw-html", () => { return "Planet find chance: " + format(player.pl.planetChance.mul(100), 2, true) + "%. (Decreases with planets)" }, {color: "white", fontSize: "24px", fontFamily: "monospace"}],
+                        ["raw-html", () => { return player.pl.planets.gte(PLANET_SOFTCAP) ? "<small style='margin-left:10px'>[SOFTCAPPED]</small>" : "" }, {color: "red", fontSize: "24px", fontFamily: "monospace"}],
                     ]],
+                    ["raw-html", () => { return "You will gain about <h3>" + formatWhole(getPlanetGainOnSacrifice()) + "</h3> planets if you sacrifice now." }, {color: "white", fontSize: "18px", fontFamily: "monospace"}],
                     ["blank", "25px"],
                     ["style-row", [
                         ["text-input", "starInput", {width: "300px", height: "50px", color: "white", textAlign: "left", fontSize: "32px", background: "rgba(0,0,0,0.5)", border: "0", borderRight: "2px solid white", borderRadius: "15px 0 0 15px", padding: "0 25px 0 25px"}],

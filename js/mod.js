@@ -116,7 +116,8 @@ function updateStyles() {
 
 	// ===------   Universe Bar Horizontal Scrolling   ------=== //
 	let scrollContainer = document.querySelector('.uniHolder')
-	if (scrollContainer) {
+	if (scrollContainer && !scrollContainer.dataset.wheelBound) {
+		scrollContainer.dataset.wheelBound = "1"
 		scrollContainer.addEventListener("wheel", (event) => {
     		scrollContainer.scrollLeft += event.deltaY; 
 		}, {passive: true});

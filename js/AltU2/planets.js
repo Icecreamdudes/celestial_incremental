@@ -38,9 +38,9 @@ function getPlanetGainOnSacrifice(includeRandomness = false) {
     if (totalStarsSacrificed.gte(PLANET_SACRIFICE_THRESHOLD)) {
         // Change the marginal requirement to ds/dp = p^3,
         // rescaled to match the pre-softcap continuously, 
-        // so we would divide by 1.25e8 (=5000^2 * 5)
-        // Integrating yields s1(p) = p^4 / 1.25e8
-        // Inverting yields p = (s * 1e8) ^ (1/4)
+        // so we would divide by 1.25e7 (=5000^2 / 2)
+        // Integrating yields s1(p) = p^4 / 1.25e7
+        // Inverting yields p = (s * 1.25e7) ^ (1/4)
         starsPreviouslySacrificed = player.pl.planets.add(1).pow(4).dividedBy(PLANET_SACRIFICE_THRESHOLD);
         totalStarsSacrificed = starsToSacrifice.add(starsPreviouslySacrificed);
         newPlanets = totalStarsSacrificed.times(PLANET_SACRIFICE_THRESHOLD).pow(1/4);

@@ -176,34 +176,55 @@ function showCutscene(dialogue, opt = {}) {
     document.body.appendChild(overlay);
 
     let typing = false;
-    function typeLine(line, cb) {
-        typing = true;
-        textArea.innerHTML = '';
-        if (options.instantCutsceneText) {
-            textArea.textContent = line;
-            typing = false;
-            if (cb) cb();
-            return;
+    let lineFunnyBusiness;
+
+    function randomString(length) {
+        // https://stackoverflow.com/a/1349426
+        var result           = '';
+        var characters       = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    //  var characters       = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*_=+[]{}\\|;:\'"';
+        var charactersLength = characters.length;
+        for ( var i = 0; i < length; i++ ) {
+            result += characters.charAt(Math.floor(Math.random() * charactersLength));
         }
+        return result;
+    }
+
+    function typeLine(line, callback) {
+        typing = true;
+        clearTimeout(lineFunnyBusiness);
+        
+        textArea.innerHTML = '';
         // If line contains HTML show instantly
-        if (/<[a-z][\s\S]*>/i.test(line)) {
-            textArea.innerHTML = line;
+        if (options.instantCutsceneText || /<[a-z][\s\S]*>/i.test(line)) {
+            textArea.textContent = line.replaceAll(/#+/gm, m => randomString(m.length));
             typing = false;
-            if (cb) cb();
+            callback?.();
+            if (line.includes("#")) {
+                handleCompleteScrambledLine(line);
+            }
             return;
         }
         let i = 0;
         function typeChar() {
+            textArea.textContent = line.replaceAll(/#/gm, m => randomString(m.length)).slice(0, i);
             if (i <= line.length) {
-                textArea.textContent = line.slice(0, i);
                 i++;
                 setTimeout(typeChar, 18);
             } else {
                 typing = false;
-                if (cb) cb();
+                callback?.();
+                if (line.includes("#")) {
+                    handleCompleteScrambledLine(line);
+                }
             }
         }
         typeChar();
+    }
+
+    function handleCompleteScrambledLine(line) {
+        textArea.textContent = line.replaceAll(/#+/gm, m => randomString(m.length));
+        lineFunnyBusiness = setTimeout(() => handleCompleteScrambledLine(line), 18);
     }
 
     function cleanupAndEnd() {

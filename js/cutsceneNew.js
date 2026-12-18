@@ -193,7 +193,6 @@ function showCutscene(dialogue, opt = {}) {
     function typeLine(line, callback) {
         typing = true;
         clearTimeout(lineFunnyBusiness);
-        lineFunnyBusiness = null;
         
         textArea.innerHTML = '';
         // If line contains HTML show instantly
@@ -214,7 +213,7 @@ function showCutscene(dialogue, opt = {}) {
                 setTimeout(typeChar, 18);
             } else {
                 typing = false;
-                if (lineFunnyBusiness !== null) callback?.();
+                callback?.();
                 if (line.includes("#")) {
                     handleCompleteScrambledLine(line);
                 }
